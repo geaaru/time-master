@@ -101,7 +101,8 @@ func (r *DefaultRecursiveTaskSeer) DoPrevision(now string) error {
 	var workDate string
 
 	notCompleted := true
-	workDaySec, _ := time.ParseDuration("1d", r.Scheduler.GetConfig().GetWork().WorkHours)
+	workHours := r.Scheduler.GetConfig().GetWork().WorkHours
+	workDaySec, _ := time.ParseDuration("1d", workHours)
 
 	ok, err := time.IsAWorkDay(now)
 	if err != nil {
@@ -132,6 +133,23 @@ func (r *DefaultRecursiveTaskSeer) DoPrevision(now string) error {
 		return err
 	}
 
+	// Count only entries already attached to the task, before adding any
+	// forecast entries. A monthly duration is shared across all resources.
+	recordedByMonth := make(map[string]int64)
+	if r.Task.Task.Recursive.Mode == "monthly" {
+		for _, entry := range r.Task.Timesheets {
+			month, err := entry.GetMonth(true)
+			if err != nil {
+				return err
+			}
+			seconds, err := entry.GetSeconds(workHours)
+			if err != nil {
+				return err
+			}
+			recordedByMonth[month] += seconds
+		}
+	}
+
 	for notCompleted {
 		workTime, err := time.ParseTimestamp(workDate, true)
 		if err != nil {
@@ -160,24 +178,24 @@ func (r *DefaultRecursiveTaskSeer) DoPrevision(now string) error {
 			continue
 		}
 
-		nowTime, err := time.ParseTimestamp(workDate, true)
+		leftTime, err := time.ParseDuration(r.Task.Task.Recursive.Duration, workHours)
 		if err != nil {
 			return err
 		}
-
-		// Get total seconds for this time
-		leftTime, err := time.ParseDuration(
-			r.Task.Task.Recursive.Duration,
-			r.Scheduler.GetConfig().GetWork().WorkHours,
-		)
+		if r.Task.Task.Recursive.Mode == "monthly" {
+			leftTime -= recordedByMonth[workTime.Format("2006-01")]
+			if leftTime <= 0 {
+				workDate, err = r.self.GetNextDay(workDate)
+				if err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		r.Scheduler.GetLogger().Debug(fmt.Sprintf(
 			"[%s] [%s] [%s] Left time %d", workDate, r.Task.Task.Name,
 			r.Task.Task.Recursive.Mode,
 			leftTime))
-
-		if err != nil {
-			return err
-		}
 
 		for leftTime > 0 {
 
@@ -287,7 +305,7 @@ func (r *DefaultRecursiveTaskSeer) DoPrevision(now string) error {
 					"Too few resources for daily task " + r.Task.Task.Name)
 
 			} else if r.Task.Task.Recursive.Mode == "weekly" && leftTime > 0 {
-				_, weekNum1 := nowTime.ISOWeek()
+				_, weekNum1 := workTime.ISOWeek()
 				_, weekNum2 := wTime.ISOWeek()
 
 				if weekNum1 != weekNum2 {
@@ -296,7 +314,7 @@ func (r *DefaultRecursiveTaskSeer) DoPrevision(now string) error {
 							r.Task.Task.Name, weekNum1))
 				}
 			} else if r.Task.Task.Recursive.Mode == "monthly" && leftTime > 0 {
-				if nowTime.Month() != wTime.Month() {
+				if workTime.Month() != wTime.Month() {
 					return errors.New(
 						"Too few resources for monthly task " + r.Task.Task.Name)
 				}

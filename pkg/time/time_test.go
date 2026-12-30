@@ -219,5 +219,11 @@ var _ = Describe("Time Test", func() {
 			Expect(d1).To(Equal("2020-08-03"))
 		})
 
+		It("does not skip a shorter month when starting on the 31st", func() {
+			d1, err := GetNextMonthFirstWorkDay("2020-01-31")
+			Expect(err).Should(BeNil())
+			Expect(d1).To(Equal("2020-02-03"))
+		})
+
 	})
 })

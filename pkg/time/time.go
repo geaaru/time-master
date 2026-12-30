@@ -190,20 +190,13 @@ func GetNextWeekFirstWorkDay(dstr string) (string, error) {
 }
 
 func GetNextMonthFirstWorkDay(dstr string) (string, error) {
-	var nextDay date.Date
-
 	d, err := date.ParseISO(dstr)
 	if err != nil {
 		return "", err
 	}
 
-	nextDay = d.AddDate(0, 1, 0)
-	// Set first of the month
-	nextDay, err = date.ParseISO(fmt.Sprintf("%d-%02d-%02d",
-		nextDay.Year(),
-		nextDay.Month(),
-		1,
-	))
+	// Adding a month to the 31st can skip a shorter month entirely.
+	nextDay := date.New(d.Year(), d.Month()+1, 1)
 
 	switch nextDay.Weekday() {
 	case time.Sunday, time.Saturday:
