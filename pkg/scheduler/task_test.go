@@ -216,6 +216,50 @@ var _ = Describe("Scheduler Recursive Test", func() {
 
 	})
 
+	Context("Monthly recursive tasks with existing timesheets", func() {
+		It("plans only the balance for this month and the full duration next month", func() {
+			scheduler := initializeScheduler(config)
+			scheduler.Scenario.SetNow("2020-01-31")
+			task := &scheduler.Clients[0].Activities[0].Tasks[0]
+			task.Period.EndPeriod = "2020-02-28"
+			task.Recursive.Mode = "monthly"
+			task.Recursive.Duration = "2d"
+			recorded := []specs.ResourceTimesheet{
+				*specs.NewResourceTimesheet("user1", "2019-01-10", "ACTIVITY1.TASK1", "1d"),
+				*specs.NewResourceTimesheet("user1", "2020-01-10", "ACTIVITY1.TASK1", "1d"),
+				*specs.NewResourceTimesheet("user1", "2020-01-15", "ACTIVITY1.TASK1", "4h"),
+			}
+			scheduler.Timesheets = []specs.AgendaTimesheets{{Timesheets: recorded}}
+
+			plan, err := scheduler.BuildPrevision(SchedulerOpts{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(plan.Schedule[0].Timesheets).To(Equal(append(recorded,
+				*specs.NewResourceTimesheet("user1", "2020-01-31", "ACTIVITY1.TASK1", "14400s"),
+				*specs.NewResourceTimesheet("user1", "2020-02-03", "ACTIVITY1.TASK1", "28800s"),
+				*specs.NewResourceTimesheet("user1", "2020-02-04", "ACTIVITY1.TASK1", "28800s"),
+			)))
+		})
+
+		It("skips months with enough recorded work without carrying over excess hours", func() {
+			scheduler := initializeScheduler(config)
+			scheduler.Scenario.SetNow("2020-09-30")
+			task := &scheduler.Clients[0].Activities[0].Tasks[0]
+			task.Period.EndPeriod = "2020-11-30"
+			task.Recursive.Mode = "monthly"
+			recorded := []specs.ResourceTimesheet{
+				*specs.NewResourceTimesheet("user1", "2020-09-01", "ACTIVITY1.TASK1", "2h"),
+				*specs.NewResourceTimesheet("user1", "2020-10-01", "ACTIVITY1.TASK1", "3h"),
+			}
+			scheduler.Timesheets = []specs.AgendaTimesheets{{Timesheets: recorded}}
+
+			plan, err := scheduler.BuildPrevision(SchedulerOpts{})
+			Expect(err).NotTo(HaveOccurred())
+			Expect(plan.Schedule[0].Timesheets).To(Equal(append(recorded,
+				*specs.NewResourceTimesheet("user1", "2020-11-02", "ACTIVITY1.TASK1", "7200s"),
+			)))
+		})
+	})
+
 	Context("Monthly recursive task multiple users", func() {
 
 		scheduler := initializeSchedulerMultiUser(config)
